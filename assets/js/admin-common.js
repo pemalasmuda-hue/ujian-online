@@ -1,21 +1,23 @@
-// Utilitas bersama halaman Admin (gaya sidebar + Bootstrap)
+// Utilitas bersama halaman Admin (gaya sidebar + Bootstrap + dukungan partials)
 let mapelListCache = [];
 
-document.addEventListener("DOMContentLoaded", function () {
-    const session = requireAdmin();
+function syncAdminUserUi(session) {
     if (!session) return;
-
     const initials = String(session.username || "AD").trim().substring(0, 2).toUpperCase();
     const sidebarAvatar = document.getElementById("sidebarAvatar");
     const headerAvatar = document.getElementById("headerAvatar");
     const sidebarUserName = document.getElementById("sidebarUserName");
     const headerUserName = document.getElementById("headerUserName");
+    const dropdownUserName = document.getElementById("dropdownUserName");
 
     if (sidebarAvatar) sidebarAvatar.textContent = initials;
     if (headerAvatar) headerAvatar.textContent = initials;
     if (sidebarUserName) sidebarUserName.textContent = session.username || "Admin";
     if (headerUserName) headerUserName.textContent = session.username || "admin";
+    if (dropdownUserName) dropdownUserName.textContent = session.nama_lengkap || session.username || "Administrator";
+}
 
+function bindAdminLayoutEvents() {
     const wrapper = document.getElementById("adminWrapper");
     const btnToggle = document.getElementById("btnSidebarToggle");
     const backdrop = document.getElementById("sidebarBackdrop");
@@ -29,11 +31,19 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }
 
-    if (btnToggle) btnToggle.addEventListener("click", toggleSidebar);
-    if (backdrop) backdrop.addEventListener("click", () => wrapper?.classList.remove("sidebar-open"));
+    if (btnToggle && btnToggle.dataset.bound !== "1") {
+        btnToggle.dataset.bound = "1";
+        btnToggle.addEventListener("click", toggleSidebar);
+    }
+
+    if (backdrop && backdrop.dataset.bound !== "1") {
+        backdrop.dataset.bound = "1";
+        backdrop.addEventListener("click", () => wrapper?.classList.remove("sidebar-open"));
+    }
 
     const sidebarSearch = document.getElementById("sidebarMenuSearch");
-    if (sidebarSearch) {
+    if (sidebarSearch && sidebarSearch.dataset.bound !== "1") {
+        sidebarSearch.dataset.bound = "1";
         sidebarSearch.addEventListener("input", function () {
             const q = this.value.trim().toLowerCase();
             document.querySelectorAll("#sidebarMenu li").forEach((li) => {
@@ -43,10 +53,39 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    const btnLogout = document.getElementById("btnLogoutAdmin");
-    if (btnLogout) {
-        btnLogout.addEventListener("click", logoutUser);
+    ["btnLogoutAdmin", "btnLogoutHeader"].forEach((id) => {
+        const btn = document.getElementById(id);
+        if (btn && btn.dataset.logoutBound !== "1") {
+            btn.dataset.logoutBound = "1";
+            btn.addEventListener("click", async function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (typeof logoutUser === "function") {
+                    await logoutUser();
+                } else {
+                    sessionStorage.removeItem("ujian_login_session");
+                    window.location.replace("index.html");
+                }
+            });
+        }
+    });
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+    const session = requireAdmin();
+    if (!session) return;
+
+    syncAdminUserUi(session);
+    bindAdminLayoutEvents();
+});
+
+// Sinkronkan kembali setelah partial header/sidebar/footer selesai dimuat
+document.addEventListener("adminLayoutReady", function () {
+    const session = typeof getSession === "function" ? getSession() : null;
+    if (session) {
+        syncAdminUserUi(session);
     }
+    bindAdminLayoutEvents();
 });
 
 function showAlert(type, message) {
