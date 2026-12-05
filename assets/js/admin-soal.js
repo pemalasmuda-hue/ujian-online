@@ -23,14 +23,51 @@ document.addEventListener("DOMContentLoaded", async function () {
     document.getElementById("btnDownloadCsvTemplate")?.addEventListener("click", downloadCsvTemplate);
     document.getElementById("btnDownloadDocxTemplate")?.addEventListener("click", downloadDocxTemplate);
 
+    document.getElementById("inputLinkGambar")?.addEventListener("input", updateImageLinkPreview);
     document.getElementById("selectJenis")?.addEventListener("change", togglePgSection);
     document.getElementById("filterMapel")?.addEventListener("change", () => { currentPage = 1; renderTable(); });
     document.getElementById("pageSizeSelect")?.addEventListener("change", () => { currentPage = 1; renderTable(); });
     document.getElementById("searchInput")?.addEventListener("input", () => { currentPage = 1; renderTable(); });
 
     togglePgSection();
+    updateImageLinkPreview();
     await loadAll();
 });
+
+function normalizeDriveImageUrl(rawUrl) {
+    const url = String(rawUrl || "").trim();
+    if (!url) return "";
+
+    const matchFileId =
+        url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+        url.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/) ||
+        url.match(/drive\.google\.com\/uc\?.*id=([a-zA-Z0-9_-]+)/) ||
+        url.match(/drive\.google\.com\/thumbnail\?.*id=([a-zA-Z0-9_-]+)/);
+
+    if (matchFileId && matchFileId[1]) {
+        return `https://lh3.googleusercontent.com/d/${matchFileId[1]}`;
+    }
+
+    return url;
+}
+
+function updateImageLinkPreview() {
+    const inputEl = document.getElementById("inputLinkGambar");
+    const wrapEl = document.getElementById("previewLinkGambarWrap");
+    const imgEl = document.getElementById("previewLinkGambarImg");
+    if (!inputEl || !wrapEl || !imgEl) return;
+
+    const previewUrl = normalizeDriveImageUrl(inputEl.value);
+    if (!previewUrl) {
+        imgEl.removeAttribute("src");
+        wrapEl.classList.add("d-none");
+        return;
+    }
+
+    imgEl.referrerPolicy = "no-referrer";
+    imgEl.src = previewUrl;
+    wrapEl.classList.remove("d-none");
+}
 
 async function loadAll() {
     const tbody = document.getElementById("tableBody");
@@ -123,12 +160,16 @@ function renderTable() {
         const badge = jenis === "uraian"
             ? `<span class="badge text-bg-secondary">URAIAN</span>`
             : `<span class="badge text-bg-primary">PG</span>`;
+        const hasGambar = Boolean(String(row.link_gambar || "").trim());
+        const gambarBadge = hasGambar
+            ? `<span class="badge text-bg-info text-white ms-1" title="${escapeHtml(row.link_gambar)}"><i class="fa-solid fa-image me-1"></i>Gambar</span>`
+            : "";
         const tr = document.createElement("tr");
         tr.innerHTML = `
             <td class="fw-semibold">${escapeHtml(row.nomor_soal)}.</td>
             <td>${escapeHtml(getMapelText(row.id_mapel))}</td>
             <td>${badge}</td>
-            <td class="question-preview-col">${escapeHtml(row.pertanyaan)}</td>
+            <td class="question-preview-col">${escapeHtml(row.pertanyaan)}${gambarBadge}</td>
             <td class="fw-semibold">${escapeHtml(row.kunci_jawaban || "-")}</td>
             <td>${escapeHtml(row.bobot_nilai ?? 1)}</td>
             <td>
@@ -181,6 +222,7 @@ async function handleSubmit(e) {
     const jenis_soal = document.getElementById("selectJenis").value;
     const bobot_nilai = Number(document.getElementById("inputBobot").value) || 1;
     const pertanyaan = document.getElementById("inputPertanyaan").value.trim();
+    const link_gambar = document.getElementById("inputLinkGambar")?.value.trim() || null;
 
     if (!id_mapel || !pertanyaan) {
         showAlert("error", "Mapel/materi dan pertanyaan wajib diisi.");
@@ -199,6 +241,7 @@ async function handleSubmit(e) {
         nomor_soal,
         jenis_soal,
         pertanyaan,
+        link_gambar,
         opsi_a: isPG ? (document.getElementById("opsiA").value.trim() || null) : null,
         opsi_b: isPG ? (document.getElementById("opsiB").value.trim() || null) : null,
         opsi_c: isPG ? (document.getElementById("opsiC").value.trim() || null) : null,
@@ -233,6 +276,9 @@ function resetForm() {
     document.getElementById("selectJenis").value = "pg";
     document.getElementById("inputBobot").value = "1";
     document.getElementById("inputPertanyaan").value = "";
+    if (document.getElementById("inputLinkGambar")) {
+        document.getElementById("inputLinkGambar").value = "";
+    }
     document.getElementById("opsiA").value = "";
     document.getElementById("opsiB").value = "";
     document.getElementById("opsiC").value = "";
@@ -240,6 +286,7 @@ function resetForm() {
     document.getElementById("opsiE").value = "";
     document.getElementById("kunciJawaban").value = "";
     togglePgSection();
+    updateImageLinkPreview();
     document.getElementById("modalTitle").textContent = "Tambah Soal Ujian";
     document.getElementById("btnSubmitForm").textContent = "Simpan";
 }
@@ -253,6 +300,9 @@ window.editRow = function (idSoal) {
     document.getElementById("selectJenis").value = String(found.jenis_soal || "pg").toLowerCase() === "uraian" ? "uraian" : "pg";
     document.getElementById("inputBobot").value = found.bobot_nilai ?? 1;
     document.getElementById("inputPertanyaan").value = found.pertanyaan || "";
+    if (document.getElementById("inputLinkGambar")) {
+        document.getElementById("inputLinkGambar").value = found.link_gambar || "";
+    }
     document.getElementById("opsiA").value = found.opsi_a || "";
     document.getElementById("opsiB").value = found.opsi_b || "";
     document.getElementById("opsiC").value = found.opsi_c || "";
@@ -260,6 +310,7 @@ window.editRow = function (idSoal) {
     document.getElementById("opsiE").value = found.opsi_e || "";
     document.getElementById("kunciJawaban").value = found.kunci_jawaban || "";
     togglePgSection();
+    updateImageLinkPreview();
     document.getElementById("modalTitle").textContent = `Update Soal #${found.nomor_soal}`;
     document.getElementById("btnSubmitForm").textContent = "Update";
     modalInstance?.show();
@@ -328,6 +379,7 @@ async function handleImportFileChange(e) {
                 <td>${escapeHtml(row.nomor_soal)}</td>
                 <td><span class="badge ${row.jenis_soal === "uraian" ? "text-bg-secondary" : "text-bg-primary"}">${row.jenis_soal.toUpperCase()}</span></td>
                 <td>${escapeHtml(row.pertanyaan)}</td>
+                <td>${row.link_gambar ? `<span class="badge text-bg-info text-white">Ada</span>` : `<span class="text-muted">-</span>`}</td>
                 <td class="fw-semibold">${escapeHtml(row.kunci_jawaban || "-")}</td>
                 <td>${escapeHtml(row.bobot_nilai)}</td>
             `;
@@ -355,11 +407,13 @@ function parseCsvFile(file) {
 
                     const jenis = String(item.jenis_soal || "pg").trim().toLowerCase() === "uraian" ? "uraian" : "pg";
                     const kunci = (item.kunci_jawaban || "").trim().toUpperCase();
+                    const linkGambar = String(item.link_gambar || item.gambar || "").trim() || null;
 
                     rows.push({
                         nomor_soal: Number(item.nomor_soal) || (idx + 1),
                         jenis_soal: jenis,
                         pertanyaan: pertanyaan,
+                        link_gambar: linkGambar,
                         opsi_a: jenis === "pg" ? ((item.opsi_a || "").trim() || null) : null,
                         opsi_b: jenis === "pg" ? ((item.opsi_b || "").trim() || null) : null,
                         opsi_c: jenis === "pg" ? ((item.opsi_c || "").trim() || null) : null,
@@ -396,6 +450,7 @@ async function parseDocxFile(file) {
             nomor_soal: current.nomor_soal,
             jenis_soal: isUraian ? "uraian" : "pg",
             pertanyaan: current.pertanyaan.trim(),
+            link_gambar: current.link_gambar || null,
             opsi_a: isUraian ? null : (current.opsi_a || null),
             opsi_b: isUraian ? null : (current.opsi_b || null),
             opsi_c: isUraian ? null : (current.opsi_c || null),
@@ -412,12 +467,14 @@ async function parseDocxFile(file) {
         const kunciMatch = line.match(/^Kunci\s*:\s*([A-Ea-e])/i);
         const jenisMatch = line.match(/^Jenis\s*:\s*(pg|uraian)/i);
         const bobotMatch = line.match(/^Bobot\s*:\s*([\d\.]+)/i);
+        const gambarMatch = line.match(/^(?:Gambar|Link_gambar|Link Gambar)\s*:\s*(.+)$/i);
 
         if (soalMatch) {
             pushCurrent();
             current = {
                 nomor_soal: Number(soalMatch[1]),
                 pertanyaan: soalMatch[2],
+                link_gambar: null,
                 jenis_soal: "pg",
                 opsi_a: null,
                 opsi_b: null,
@@ -428,7 +485,9 @@ async function parseDocxFile(file) {
                 bobot_nilai: 1
             };
         } else if (current) {
-            if (opsiMatch) {
+            if (gambarMatch) {
+                current.link_gambar = gambarMatch[1].trim() || null;
+            } else if (opsiMatch) {
                 const huruf = opsiMatch[1].toLowerCase();
                 current[`opsi_${huruf}`] = opsiMatch[2].trim();
             } else if (kunciMatch) {
@@ -490,9 +549,9 @@ async function handleImportSubmit(e) {
 
 function downloadCsvTemplate() {
     const csvContent = [
-        "nomor_soal,jenis_soal,pertanyaan,opsi_a,opsi_b,opsi_c,opsi_d,opsi_e,kunci_jawaban,bobot_nilai",
-        '1,pg,"Ibu kota negara Indonesia adalah...",Bandung,Surabaya,Jakarta,Medan,Makassar,C,1',
-        '2,pg,"Hasil dari 15 + 25 adalah...",30,35,40,45,50,C,1',
+        "nomor_soal,jenis_soal,pertanyaan,link_gambar,opsi_a,opsi_b,opsi_c,opsi_d,opsi_e,kunci_jawaban,bobot_nilai",
+        '1,pg,"Ibu kota negara Indonesia adalah...",https://drive.google.com/file/d/FILE_ID/view?usp=sharing,Bandung,Surabaya,Jakarta,Medan,Makassar,C,1',
+        '2,pg,"Hasil dari 15 + 25 adalah...",,30,35,40,45,50,C,1',
         '3,uraian,"Jelaskan pengertian fotosintesis secara singkat!",,,,,,,5'
     ].join("\n");
 
@@ -515,6 +574,7 @@ async function downloadDocxTemplate() {
 
     const lines = [
         "1. Ibu kota negara Indonesia adalah...",
+        "Gambar: https://drive.google.com/file/d/FILE_ID/view?usp=sharing",
         "A. Bandung",
         "B. Surabaya",
         "C. Jakarta",
