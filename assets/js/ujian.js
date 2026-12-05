@@ -1,6 +1,6 @@
-// Logika Halaman Lembar Ujian CBT (ujian.html)
-// - Pengacakan urutan soal antar siswa (tetap terikat ke id_soal & konsisten saat refresh)
-// - Dukungan gambar soal (kolom gambar/gambar_soal atau tag <img> di pertanyaan)
+// Logika Halaman Lembar Ujian CBT (ujian.html) - Versi Lengkap
+// - Dukungan field link_gambar (termasuk konversi otomatis link Google Drive + fallback gambar/gambar_soal/<img>)
+// - Pengacakan urutan soal antar siswa (Fisher-Yates + konsisten per sesi NIS & paket, acak ulang saat reset)
 // - Kompatibel dengan skema t_jawaban_siswa (int8) & t_nilai_siswa (int8 + timestampz)
 // - Sistem Anti-Kecurangan (Fullscreen, deteksi pindah tab/blur/resize/pop-up AI & auto-reset jawaban)
 
@@ -339,7 +339,7 @@ function escapeHtml(val) {
 }
 
 // ============================================================================
-// LOGIKA DATA PESERTA, PAKET SOAL, JAWABAN & PENILAIAN
+// LOGIKA DATA PESERTA, PAKET SOAL, GAMBAR GOOGLE DRIVE, JAWABAN & PENILAIAN
 // ============================================================================
 
 async function renderParticipantHeader() {
@@ -586,26 +586,56 @@ function renderGridSidebar() {
     });
 }
 
+// Normalisasi URL gambar (mendukung link share Google Drive & URL langsung)
+function normalizeImageUrl(rawUrl) {
+    const url = String(rawUrl || "").trim();
+    if (!url) return "";
+
+    const matchFileId =
+        url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+        url.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/) ||
+        url.match(/drive\.google\.com\/uc\?.*id=([a-zA-Z0-9_-]+)/) ||
+        url.match(/drive\.google\.com\/thumbnail\?.*id=([a-zA-Z0-9_-]+)/);
+
+    if (matchFileId && matchFileId[1]) {
+        return `https://lh3.googleusercontent.com/d/${matchFileId[1]}`;
+    }
+
+    return url;
+}
+
 function renderQuestionTextWithImage(textEl, q) {
     if (!textEl) return;
     textEl.innerHTML = "";
 
-    const imgUrl = String(q.gambar || q.gambar_soal || "").trim();
+    const imgUrl = normalizeImageUrl(q.link_gambar || q.gambar || q.gambar_soal);
     if (imgUrl) {
         const img = document.createElement("img");
         img.src = imgUrl;
         img.alt = `Gambar Soal ${currentQuestionIdx + 1}`;
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
         img.style.maxWidth = "100%";
         img.style.maxHeight = "320px";
         img.style.display = "block";
         img.style.marginBottom = "12px";
         img.style.borderRadius = "8px";
+        img.onerror = function () {
+            img.style.display = "none";
+            const errNote = document.createElement("div");
+            errNote.style.fontSize = "12px";
+            errNote.style.color = "#b91c1c";
+            errNote.style.marginBottom = "8px";
+            errNote.textContent = "Gambar soal gagal dimuat. Pastikan akses link Google Drive sudah diatur ke publik (Anyone with the link).";
+            textEl.insertBefore(errNote, textWrap);
+        };
         textEl.appendChild(img);
     }
 
     const textWrap = document.createElement("div");
     textWrap.innerHTML = String(q.pertanyaan || "").replace(/\n/g, "<br>");
     textWrap.querySelectorAll("img").forEach((el) => {
+        el.src = normalizeImageUrl(el.getAttribute("src"));
         el.style.maxWidth = "100%";
         el.style.height = "auto";
         el.style.borderRadius = "8px";
