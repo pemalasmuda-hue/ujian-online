@@ -99,11 +99,6 @@
             color: #b45309;
             border: 1px solid #fcd34d;
         }
-        .status-belum {
-            background-color: #f1f5f9;
-            color: #475569;
-            border: 1px solid #cbd5e1;
-        }
     </style>
 </head>
 <body>
@@ -130,12 +125,12 @@
             <main class="content-body flex-grow-1">
                 <div id="adminAlertBox"></div>
 
-                <!-- Ringkasan Statistik -->
+                <!-- Ringkasan Statistik (Hanya Peserta Sedang Mengerjakan & Selesai) -->
                 <div class="row g-3 mb-3">
-                    <div class="col-6 col-lg-3">
+                    <div class="col-12 col-md-4">
                         <div class="stat-card">
                             <div>
-                                <div class="stat-card-label">Total Peserta</div>
+                                <div class="stat-card-label">Total Peserta Aktif / Selesai</div>
                                 <div id="statTotalSiswa" class="stat-card-value">0</div>
                             </div>
                             <span class="stat-card-icon bg-primary-subtle text-primary">
@@ -143,7 +138,7 @@
                             </span>
                         </div>
                     </div>
-                    <div class="col-6 col-lg-3">
+                    <div class="col-6 col-md-4">
                         <div class="stat-card">
                             <div>
                                 <div class="stat-card-label">Selesai Mengerjakan</div>
@@ -154,7 +149,7 @@
                             </span>
                         </div>
                     </div>
-                    <div class="col-6 col-lg-3">
+                    <div class="col-6 col-md-4">
                         <div class="stat-card">
                             <div>
                                 <div class="stat-card-label">Sedang Mengerjakan</div>
@@ -162,17 +157,6 @@
                             </div>
                             <span class="stat-card-icon bg-warning-subtle text-warning">
                                 <i class="fa-solid fa-hourglass-half"></i>
-                            </span>
-                        </div>
-                    </div>
-                    <div class="col-6 col-lg-3">
-                        <div class="stat-card">
-                            <div>
-                                <div class="stat-card-label">Belum Mengerjakan</div>
-                                <div id="statBelum" class="stat-card-value text-secondary">0</div>
-                            </div>
-                            <span class="stat-card-icon bg-secondary-subtle text-secondary">
-                                <i class="fa-solid fa-clock"></i>
                             </span>
                         </div>
                     </div>
@@ -213,11 +197,10 @@
                                 <select id="filterKelas" class="form-select form-select-sm" style="width: 150px;">
                                     <option value="">Semua Kelas</option>
                                 </select>
-                                <select id="filterStatus" class="form-select form-select-sm" style="width: 185px;">
-                                    <option value="">Semua Status</option>
+                                <select id="filterStatus" class="form-select form-select-sm" style="width: 205px;">
+                                    <option value="">Semua (Selesai &amp; Mengerjakan)</option>
                                     <option value="selesai">Selesai</option>
                                     <option value="mengerjakan">Sedang Mengerjakan</option>
-                                    <option value="belum">Belum Mengerjakan</option>
                                 </select>
                                 <label class="d-flex align-items-center gap-2 mb-0">
                                     <span>Search:</span>
@@ -430,11 +413,61 @@
             return `${kode}${found.mapel} - ${found.materi}`;
         }
 
+        function normalizeId(val) {
+            return String(val ?? "").trim().toLowerCase();
+        }
+
+        function getRecordStudentTokens(record) {
+            return [
+                record.nis,
+                record.username,
+                record.nis_siswa,
+                record.id_siswa,
+                record.user_id
+            ].map(normalizeId).filter(Boolean);
+        }
+
+        function getStudentTokens(siswa) {
+            return [
+                siswa.nis,
+                siswa.username,
+                siswa.id_siswa,
+                siswa.id
+            ].map(normalizeId).filter(Boolean);
+        }
+
         function matchesStudentIdentifier(record, siswa) {
-            const recNis = String(record.nis ?? record.username ?? record.id_siswa ?? "").trim().toLowerCase();
-            const stuNis = String(siswa.nis ?? "").trim().toLowerCase();
-            const stuId = String(siswa.id_siswa ?? "").trim().toLowerCase();
-            return (stuNis && recNis === stuNis) || (stuId && recNis === stuId);
+            const recTokens = getRecordStudentTokens(record);
+            const stuTokens = getStudentTokens(siswa);
+            return recTokens.some((t) => stuTokens.includes(t));
+        }
+
+        function matchesMapelIdentifier(record, mapel) {
+            const recMapel = normalizeId(record.id_mapel ?? record.mapel_id ?? record.kode_mapel);
+            const targetId = normalizeId(mapel.id_mapel);
+            const targetKode = normalizeId(mapel.kode_mapel);
+            if (!targetId && !targetKode) return true;
+            if (!recMapel) return mapelList.length <= 1;
+            return (targetId && recMapel === targetId) || (targetKode && recMapel === targetKode);
+        }
+
+        function parseNumericScore(record) {
+            if (!record) return null;
+            const candidates = [
+                record.nilai,
+                record.skor,
+                record.nilai_akhir,
+                record.skor_akhir,
+                record.total_nilai,
+                record.total_skor,
+                record.score
+            ];
+            for (const val of candidates) {
+                if (val !== null && val !== undefined && String(val).trim() !== "" && !Number.isNaN(Number(val))) {
+                    return Number(val);
+                }
+            }
+            return null;
         }
 
         function buildRekapRows() {
@@ -448,19 +481,19 @@
             siswaList.forEach((siswa) => {
                 targetMapels.forEach((mapel) => {
                     const idMapelStr = String(mapel.id_mapel ?? "");
-                    const soalPaket = soalList.filter((s) => String(s.id_mapel) === idMapelStr);
+                    const soalPaket = soalList.filter((s) => matchesMapelIdentifier(s, mapel));
                     const totalSoal = soalPaket.length;
 
                     const nilaiRec = nilaiList.find(
-                        (n) => matchesStudentIdentifier(n, siswa) && (!idMapelStr || String(n.id_mapel ?? "") === idMapelStr)
+                        (n) => matchesStudentIdentifier(n, siswa) && matchesMapelIdentifier(n, mapel)
                     );
 
                     const jawabanSiswa = jawabanList.filter(
-                        (j) => matchesStudentIdentifier(j, siswa) && (!idMapelStr || String(j.id_mapel ?? "") === idMapelStr)
+                        (j) => matchesStudentIdentifier(j, siswa) && matchesMapelIdentifier(j, mapel)
                     );
 
                     const terjawabCount = jawabanSiswa.filter(
-                        (j) => String(j.jawaban ?? j.jawaban_siswa ?? "").trim() !== ""
+                        (j) => String(j.jawaban ?? j.jawaban_siswa ?? j.pilihan ?? "").trim() !== ""
                     ).length;
 
                     let jumlahBenar = 0;
@@ -471,8 +504,12 @@
                     soalPaket.forEach((soal) => {
                         const bobot = Number(soal.bobot_nilai) || 1;
                         poinMaksimal += bobot;
-                        const jwb = jawabanSiswa.find((j) => String(j.id_soal) === String(soal.id_soal));
-                        const ansText = String(jwb?.jawaban ?? jwb?.jawaban_siswa ?? "").trim();
+                        const jwb = jawabanSiswa.find(
+                            (j) =>
+                                (j.id_soal !== undefined && j.id_soal !== null && String(j.id_soal) === String(soal.id_soal)) ||
+                                (j.nomor_soal !== undefined && j.nomor_soal !== null && String(j.nomor_soal) === String(soal.nomor_soal))
+                        );
+                        const ansText = String(jwb?.jawaban ?? jwb?.jawaban_siswa ?? jwb?.pilihan ?? "").trim();
 
                         if (String(soal.jenis_soal || "pg").toLowerCase() === "pg" && ansText) {
                             const kunci = String(soal.kunci_jawaban || "").trim().toUpperCase();
@@ -485,31 +522,53 @@
                         }
                     });
 
+                    // Gunakan jumlah benar/salah dari t_nilai_siswa jika tersimpan di tabel
+                    if (nilaiRec) {
+                        if (nilaiRec.jumlah_benar !== undefined && nilaiRec.jumlah_benar !== null) {
+                            jumlahBenar = Number(nilaiRec.jumlah_benar) || jumlahBenar;
+                        }
+                        if (nilaiRec.jumlah_salah !== undefined && nilaiRec.jumlah_salah !== null) {
+                            jumlahSalah = Number(nilaiRec.jumlah_salah) || jumlahSalah;
+                        }
+                    }
+
+                    const rawStatus = String(
+                        nilaiRec?.status ?? nilaiRec?.status_ujian ?? nilaiRec?.keterangan ?? ""
+                    ).trim().toLowerCase();
+                    const parsedDbScore = parseNumericScore(nilaiRec);
+
                     let statusKey = "belum";
                     let statusLabel = "Belum Mengerjakan";
 
-                    const rawStatus = String(nilaiRec?.status ?? nilaiRec?.status_ujian ?? "").trim().toLowerCase();
                     if (
                         nilaiRec &&
-                        (rawStatus === "selesai" ||
+                        (rawStatus.includes("selesai") ||
                             rawStatus === "finished" ||
                             rawStatus === "submitted" ||
-                            (nilaiRec.nilai !== null && nilaiRec.nilai !== undefined) ||
-                            (nilaiRec.skor !== null && nilaiRec.skor !== undefined))
+                            rawStatus === "done" ||
+                            parsedDbScore !== null ||
+                            Boolean(nilaiRec.waktu_selesai || nilaiRec.tgl_selesai || nilaiRec.selesai_at))
                     ) {
                         statusKey = "selesai";
                         statusLabel = "Selesai";
-                    } else if (rawStatus === "mengerjakan" || rawStatus === "ongoing" || terjawabCount > 0) {
+                    } else if (
+                        nilaiRec ||
+                        rawStatus.includes("mengerjakan") ||
+                        rawStatus === "ongoing" ||
+                        rawStatus === "aktif" ||
+                        terjawabCount > 0
+                    ) {
                         statusKey = "mengerjakan";
                         statusLabel = "Sedang Mengerjakan";
                     }
 
-                    let skorFinal = null;
-                    if (nilaiRec && (nilaiRec.nilai !== null && nilaiRec.nilai !== undefined)) {
-                        skorFinal = Number(nilaiRec.nilai);
-                    } else if (nilaiRec && (nilaiRec.skor !== null && nilaiRec.skor !== undefined)) {
-                        skorFinal = Number(nilaiRec.skor);
-                    } else if (statusKey !== "belum" && poinMaksimal > 0) {
+                    // Hanya tampilkan siswa yang statusnya "Sedang Mengerjakan" atau "Selesai"
+                    if (statusKey === "belum") {
+                        return;
+                    }
+
+                    let skorFinal = parsedDbScore;
+                    if (skorFinal === null && poinMaksimal > 0) {
                         skorFinal = Math.round((poinDiperoleh / poinMaksimal) * 100 * 100) / 100;
                     }
 
@@ -532,6 +591,16 @@
                 });
             });
 
+            // Urutkan: Selesai di atas, lalu Sedang Mengerjakan, kemudian kelas & absen
+            rows.sort((a, b) => {
+                if (a.statusKey !== b.statusKey) {
+                    return a.statusKey === "selesai" ? -1 : 1;
+                }
+                const cmpKelas = a.kelas.localeCompare(b.kelas, "id", { numeric: true });
+                if (cmpKelas !== 0) return cmpKelas;
+                return a.no_absen.localeCompare(b.no_absen, "id", { numeric: true });
+            });
+
             combinedRows = rows;
         }
 
@@ -539,12 +608,10 @@
             const total = dataset.length;
             const selesai = dataset.filter((r) => r.statusKey === "selesai").length;
             const mengerjakan = dataset.filter((r) => r.statusKey === "mengerjakan").length;
-            const belum = dataset.filter((r) => r.statusKey === "belum").length;
 
             document.getElementById("statTotalSiswa").textContent = String(total);
             document.getElementById("statSelesai").textContent = String(selesai);
             document.getElementById("statMengerjakan").textContent = String(mengerjakan);
-            document.getElementById("statBelum").textContent = String(belum);
         }
 
         function renderRekapTable() {
@@ -588,7 +655,7 @@
             renderPagination(totalPages);
 
             if (pageRows.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="11" class="text-center py-4 text-muted">Tidak ada data skor siswa yang sesuai filter.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="11" class="text-center py-4 text-muted">Belum ada siswa dengan status Sedang Mengerjakan atau Selesai.</td></tr>`;
                 return;
             }
 
@@ -596,12 +663,10 @@
             pageRows.forEach((row, idx) => {
                 const no = startIdx + idx + 1;
 
-                let statusHtml = `<span class="status-badge status-belum"><i class="fa-regular fa-clock"></i>Belum Mengerjakan</span>`;
-                if (row.statusKey === "selesai") {
-                    statusHtml = `<span class="status-badge status-selesai"><i class="fa-solid fa-circle-check"></i>Selesai</span>`;
-                } else if (row.statusKey === "mengerjakan") {
-                    statusHtml = `<span class="status-badge status-mengerjakan"><i class="fa-solid fa-spinner fa-spin"></i>Sedang Mengerjakan</span>`;
-                }
+                const statusHtml =
+                    row.statusKey === "selesai"
+                        ? `<span class="status-badge status-selesai"><i class="fa-solid fa-circle-check"></i>Selesai</span>`
+                        : `<span class="status-badge status-mengerjakan"><i class="fa-solid fa-spinner fa-spin"></i>Sedang Mengerjakan</span>`;
 
                 let skorHtml = `<span class="skor-pill skor-kosong">-</span>`;
                 if (row.skorFinal !== null && !Number.isNaN(row.skorFinal)) {
@@ -611,7 +676,6 @@
 
                 const nisEnc = encodeURIComponent(row.nis);
                 const mapelEnc = encodeURIComponent(row.id_mapel);
-                const resetDisabled = row.statusKey === "belum" ? "disabled" : "";
 
                 const tr = document.createElement("tr");
                 tr.innerHTML = `
@@ -633,7 +697,7 @@
                             <button type="button" class="btn btn-outline-primary btn-sm" onclick="openDetailJawaban('${nisEnc}', '${mapelEnc}')" title="Lihat Detail Jawaban">
                                 <i class="fa-solid fa-eye"></i> Detail
                             </button>
-                            <button type="button" class="btn btn-outline-danger btn-sm" onclick="resetUjianSiswa('${nisEnc}', '${mapelEnc}')" ${resetDisabled} title="Reset Ujian Siswa">
+                            <button type="button" class="btn btn-outline-danger btn-sm" onclick="resetUjianSiswa('${nisEnc}', '${mapelEnc}')" title="Reset Ujian Siswa">
                                 <i class="fa-solid fa-rotate-left"></i>
                             </button>
                         </div>
@@ -689,27 +753,51 @@
             const nis = decodeURIComponent(nisEnc || "");
             const idMapel = decodeURIComponent(mapelEnc || "");
             const row = combinedRows.find((r) => r.nis === nis && r.id_mapel === idMapel);
+            const siswa = siswaList.find((s) => String(s.nis) === nis) || { nis };
+            const mapelObj = mapelList.find((m) => String(m.id_mapel) === idMapel) || { id_mapel: idMapel };
             const labelSiswa = row ? `${row.nama_lengkap} (${nis})` : nis;
             const labelMapel = row?.mapel_label || idMapel;
 
-            if (!confirm(`Reset pengerjaan & nilai ujian untuk ${labelSiswa} pada paket "${labelMapel}"?
-
-Jawaban dan skor siswa pada paket ini akan dihapus agar siswa dapat mengerjakan ulang.`)) {
+            if (!confirm(`Reset pengerjaan & nilai ujian untuk ${labelSiswa} pada paket "${labelMapel}"?\n\nJawaban dan skor siswa pada paket ini akan dihapus agar siswa dapat mengerjakan ulang.`)) {
                 return;
             }
 
             try {
-                let delNilai = supabaseClient.from("t_nilai_siswa").delete().eq("nis", nis);
-                let delJawaban = supabaseClient.from("t_jawaban_siswa").delete().eq("nis", nis);
+                const matchingNilaiIds = nilaiList
+                    .filter((n) => matchesStudentIdentifier(n, siswa) && matchesMapelIdentifier(n, mapelObj))
+                    .map((n) => n.id_nilai ?? n.id)
+                    .filter((id) => id !== undefined && id !== null);
 
-                if (idMapel) {
-                    delNilai = delNilai.eq("id_mapel", idMapel);
-                    delJawaban = delJawaban.eq("id_mapel", idMapel);
+                const matchingJawabanIds = jawabanList
+                    .filter((j) => matchesStudentIdentifier(j, siswa) && matchesMapelIdentifier(j, mapelObj))
+                    .map((j) => j.id_jawaban ?? j.id)
+                    .filter((id) => id !== undefined && id !== null);
+
+                const tasks = [];
+                if (matchingNilaiIds.length > 0 && nilaiList[0]?.id_nilai !== undefined) {
+                    tasks.push(supabaseClient.from("t_nilai_siswa").delete().in("id_nilai", matchingNilaiIds));
+                } else if (matchingNilaiIds.length > 0 && nilaiList[0]?.id !== undefined) {
+                    tasks.push(supabaseClient.from("t_nilai_siswa").delete().in("id", matchingNilaiIds));
+                } else {
+                    let qN = supabaseClient.from("t_nilai_siswa").delete().eq("nis", nis);
+                    if (idMapel) qN = qN.eq("id_mapel", idMapel);
+                    tasks.push(qN);
                 }
 
-                const [resN, resJ] = await Promise.all([delNilai, delJawaban]);
-                if (resN.error) throw resN.error;
-                if (resJ.error) throw resJ.error;
+                if (matchingJawabanIds.length > 0 && jawabanList[0]?.id_jawaban !== undefined) {
+                    tasks.push(supabaseClient.from("t_jawaban_siswa").delete().in("id_jawaban", matchingJawabanIds));
+                } else if (matchingJawabanIds.length > 0 && jawabanList[0]?.id !== undefined) {
+                    tasks.push(supabaseClient.from("t_jawaban_siswa").delete().in("id", matchingJawabanIds));
+                } else {
+                    let qJ = supabaseClient.from("t_jawaban_siswa").delete().eq("nis", nis);
+                    if (idMapel) qJ = qJ.eq("id_mapel", idMapel);
+                    tasks.push(qJ);
+                }
+
+                const results = await Promise.all(tasks);
+                for (const r of results) {
+                    if (r.error) throw r.error;
+                }
 
                 showAlert("success", `Ujian & skor untuk ${labelSiswa} berhasil direset.`);
                 await loadAllRekapData();
@@ -725,9 +813,10 @@ Jawaban dan skor siswa pada paket ini akan dihapus agar siswa dapat mengerjakan 
 
             const row = combinedRows.find((r) => r.nis === nis && r.id_mapel === idMapel);
             const siswa = siswaList.find((s) => String(s.nis) === nis) || { nis };
-            const soalPaket = soalList.filter((s) => String(s.id_mapel) === idMapel);
+            const mapelObj = mapelList.find((m) => String(m.id_mapel) === idMapel) || { id_mapel: idMapel };
+            const soalPaket = soalList.filter((s) => matchesMapelIdentifier(s, mapelObj));
             const jawabanSiswa = jawabanList.filter(
-                (j) => matchesStudentIdentifier(j, siswa) && (!idMapel || String(j.id_mapel ?? "") === idMapel)
+                (j) => matchesStudentIdentifier(j, siswa) && matchesMapelIdentifier(j, mapelObj)
             );
 
             document.getElementById("detailModalTitle").textContent = `Detail Jawaban - ${row?.nama_lengkap || nis}`;
@@ -747,8 +836,12 @@ Jawaban dan skor siswa pada paket ini akan dihapus agar siswa dapat mengerjakan 
                 tbody.innerHTML = `<tr><td colspan="5" class="text-center py-3 text-muted">Belum ada butir soal pada paket ini.</td></tr>`;
             } else {
                 soalPaket.forEach((soal) => {
-                    const jwb = jawabanSiswa.find((j) => String(j.id_soal) === String(soal.id_soal));
-                    const ans = String(jwb?.jawaban ?? jwb?.jawaban_siswa ?? "").trim();
+                    const jwb = jawabanSiswa.find(
+                        (j) =>
+                            (j.id_soal !== undefined && j.id_soal !== null && String(j.id_soal) === String(soal.id_soal)) ||
+                            (j.nomor_soal !== undefined && j.nomor_soal !== null && String(j.nomor_soal) === String(soal.nomor_soal))
+                    );
+                    const ans = String(jwb?.jawaban ?? jwb?.jawaban_siswa ?? jwb?.pilihan ?? "").trim();
                     const kunci = String(soal.kunci_jawaban || "-").trim();
                     const isPg = String(soal.jenis_soal || "pg").toLowerCase() === "pg";
 
