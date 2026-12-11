@@ -1,2 +1,1 @@
-# ujian-online
-Simulasi Ujian Online Mapel Informatika
+# ujian-online-ataufik
